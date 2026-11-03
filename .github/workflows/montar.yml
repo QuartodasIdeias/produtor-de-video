@@ -1,0 +1,44 @@
+name: Montar vídeo
+
+on:
+  workflow_dispatch:
+    inputs:
+      pasta_id:
+        description: "Id da pasta do pacote no Drive"
+        required: true
+        type: string
+      video_id:
+        description: "Id da linha na aba Videos"
+        required: true
+        type: string
+      variante:
+        description: "Variante do vídeo (noticia, quarto, shopee...)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  montar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PV_CHAVE: ${{ secrets.PV_CHAVE }}
+      PV_BASE: https://n8n.srv1266989.hstgr.cloud/webhook
+      PASTA: ${{ inputs.pasta_id }}
+      VIDEO_ID: ${{ inputs.video_id }}
+      VARIANTE: ${{ inputs.variante }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar dependências
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y fonts-dejavu-core ffmpeg
+          python3 -m pip install --quiet requests
+          ffmpeg -version | head -1
+
+      - name: Montar o MP4
+        run: python3 montar.py
