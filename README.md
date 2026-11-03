@@ -1,22 +1,36 @@
-# produtor-de-video
+# Produtor de Vídeo · Montador
 
-Montador de vídeos verticais (1080x1920) para o Produtor de Vídeo do n8n.
+Monta os Reels d'O Quarto das Ideias (Notícias, Quarto e Shopee) a partir dos pacotes que o n8n prepara no Google Drive.
+Roda de graça no GitHub Actions: o n8n pede a montagem, este repositório baixa o pacote **pelo próprio n8n**
+(nenhuma credencial do Google fica aqui), monta o MP4 com FFmpeg e devolve ao n8n, que salva em
+"Produtor de Video · Prontos (MP4)".
 
-Recebe um pacote do Drive (narração, fotos e tempos das palavras), monta o MP4 com FFmpeg, com legenda sincronizada, e devolve o arquivo ao n8n.
+## Como funciona
 
-## Como dispara
+1. **n8n · 🎬 PRODUTOR DE VIDEO · 05 · Ponte do Montador** encontra na aba `Videos` uma linha `pacote_pronto`
+   e chama o workflow `montar.yml` com `pasta_id`, `video_id` e `variante`.
+2. `montador.py` lista e baixa os arquivos (`/webhook/pv-montador-lista` e `/webhook/pv-montador-arquivo`).
+3. `render.py` monta o vídeo:
+   - **noticia**: selo da marca + etiqueta NOTÍCIA + crédito da fonte; fotos com movimento, tempo da fala dividido entre elas.
+   - **quarto**: sem logo; mesmas fotos com movimento.
+   - **shopee**: sem logo. Com vídeo do produto, o vídeo é a base e o áudio original é trocado pela narração + trilha.
+     Sem vídeo, slides rápidos (~1,6 s). Legenda perto do meio da tela.
+4. O MP4 volta pelo `/webhook/pv-montador-entrega`. Se der erro, o n8n avisa no grupo (`MONTADOR:`) e tenta de novo.
 
-O n8n chama o workflow `montar.yml` (workflow_dispatch) com:
-- `pasta_id`: pasta do pacote no Drive
-- `video_id`: id da linha na aba Videos
-- `variante`: noticia, quarto, shopee...
+## Configuração (uma vez)
 
-## Configuração
+- **Settings → Secrets and variables → Actions → New repository secret**
+  - `PV_CHAVE` = a chave combinada com o n8n (está no fluxo 05, nós "Chave ok?").
+- No n8n, credencial Header Auth **PV · GitHub**: `Authorization` = `Bearer <token>`
+  (token *fine-grained* com acesso só a este repositório e permissão **Actions: Read and write**).
 
-- Secret do repositório `PV_CHAVE`: a mesma chave usada nos webhooks do n8n (`pv-montador-*`).
+## Trilhas
 
-## Rodar local (teste)
+Coloque músicas sem direitos autorais (`.mp3`) em `assets/trilhas/`. O montador sorteia uma por vídeo;
+se a pasta estiver vazia, usa uma trilha neutra gerada na hora.
 
-```
-PV_CHAVE=... PASTA=<id da pasta> VIDEO_ID=<id> VARIANTE=noticia python3 montar.py
+## Testar localmente
+
+```bash
+python render.py caminho/da/pasta_do_pacote saida.mp4
 ```

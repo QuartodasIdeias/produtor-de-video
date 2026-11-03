@@ -1,44 +1,43 @@
-name: Montar vídeo
+name: Montar video
 
 on:
   workflow_dispatch:
     inputs:
       pasta_id:
-        description: "Id da pasta do pacote no Drive"
+        description: "ID da pasta do pacote no Google Drive"
         required: true
-        type: string
       video_id:
-        description: "Id da linha na aba Videos"
+        description: "id do vídeo (pv...)"
         required: true
-        type: string
       variante:
-        description: "Variante do vídeo (noticia, quarto, shopee...)"
+        description: "noticia | quarto | shopee"
         required: false
         default: ""
-        type: string
 
-permissions:
-  contents: read
+concurrency:
+  group: montar-${{ inputs.video_id }}
+  cancel-in-progress: false
 
 jobs:
   montar:
+    name: Montar ${{ inputs.variante }} ${{ inputs.video_id }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      PV_CHAVE: ${{ secrets.PV_CHAVE }}
-      PV_BASE: https://n8n.srv1266989.hstgr.cloud/webhook
-      PASTA: ${{ inputs.pasta_id }}
-      VIDEO_ID: ${{ inputs.video_id }}
-      VARIANTE: ${{ inputs.variante }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
-      - name: Instalar dependências
+      - name: Instalar FFmpeg e Pillow
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y fonts-dejavu-core ffmpeg
-          python3 -m pip install --quiet requests
-          ffmpeg -version | head -1
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          fi
+          ffmpeg -hide_banner -filters 2>/dev/null | grep -q " ass " || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          pip install --quiet pillow
 
-      - name: Montar o MP4
-        run: python3 montar.py
+      - name: Buscar pacote, montar e entregar
+        env:
+          N8N_URL: https://n8n.srv1266989.hstgr.cloud
+          PV_CHAVE: ${{ secrets.PV_CHAVE }}
+          PASTA_ID: ${{ inputs.pasta_id }}
+          VIDEO_ID: ${{ inputs.video_id }}
+        run: python montador.py
