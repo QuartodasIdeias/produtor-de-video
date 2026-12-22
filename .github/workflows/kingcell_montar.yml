@@ -1,0 +1,91 @@
+name: Kingcell - Montar Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_id:
+        description: "ID do vídeo (kc_...)"
+        required: true
+      clips_json:
+        description: "JSON array de clipes [{id, name, url}] na ordem exata"
+        required: true
+      callback_url:
+        description: "Webhook n8n para entrega"
+        required: true
+      prontos_folder_id:
+        description: "ID da pasta Prontos no Google Drive"
+        required: false
+        default: "1GjJVMU2D0bDpKgHi3sgNG1Xtj6oSpTff"
+
+concurrency:
+  group: kingcell-${{ inputs.video_id }}
+  cancel-in-progress: false
+
+jobs:
+  montar:
+    name: Montar ${{ inputs.video_id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Instalar FFmpeg e dependências
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install --quiet requests
+
+      - name: Baixar, normalizar e concatenar clipes
+        env:
+          VIDEO_ID: ${{ inputs.video_id }}
+          CLIPS_JSON: ${{ inputs.clips_json }}
+          CALLBACK_URL: ${{ inputs.callback_url }}
+          PRONTOS_FOLDER_ID: ${{ inputs.prontos_folder_id }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, subprocess, requests
+
+          video_id = os.environ["VIDEO_ID"]
+          clips = json.loads(os.environ["CLIPS_JSON"])
+          callback_url = os.environ["CALLBACK_URL"]
+
+          os.makedirs("clips", exist_ok=True)
+          norm_files = []
+
+          for idx, c in enumerate(clips):
+            raw_path = f"clips/raw_{idx}.mp4"
+            norm_path = f"clips/norm_{idx}.mp4"
+            r = requests.get(c["url"], stream=True, timeout=120)
+            r.raise_for_status()
+            with open(raw_path, "wb") as f:
+              for chunk in r.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                  f.write(chunk)
+
+            # Normaliza resolução (1080x1920), fps (30) e áudio (AAC 44.1kHz) para concatenação sem falhas
+            subprocess.run([
+              "ffmpeg", "-y", "-i", raw_path,
+              "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
+              "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-pix_fmt", "yuv420p",
+              "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+              norm_path
+            ], check=True)
+            norm_files.append(norm_path)
+
+          with open("concat.txt", "w") as f:
+            for p in norm_files:
+              f.write(f"file '{os.path.abspath(p)}'\n")
+
+          out_mp4 = f"{video_id}.mp4"
+          subprocess.run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt",
+            "-c", "copy", out_mp4
+          ], check=True)
+
+          # Envia o MP4 gerado para o webhook de entrega do n8n
+          with open(out_mp4, "rb") as vf:
+            resp = requests.post(
+              callback_url,
+              data={"video_id": video_id, "prontos_folder_id": os.environ["PRONTOS_FOLDER_ID"]},
+              files={"video": (out_mp4, vf, "video/mp4")},
+              timeout=180
+            )
+            print("Callback status:", resp.status_code, resp.text)
+          EOF
